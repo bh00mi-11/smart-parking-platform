@@ -1,0 +1,39 @@
+# From the repo root:   docker compose -f backend/docker-compose.yml up --build
+# Camera frames:  VISION_URL=http://vision:8000 docker compose -f backend/docker-compose.yml --profile vision up --build
+# Add the live simulator: docker compose -f backend/docker-compose.yml --profile sim up --build
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: parking
+      POSTGRES_PASSWORD: parking
+      POSTGRES_DB: parking
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parking -d parking"]
+      interval: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+  api:
+    build: {context: .., dockerfile: backend/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql+psycopg://parking:parking@db:5432/parking
+      REDIS_URL: redis://redis:6379/0
+      VISION_URL: ${VISION_URL:-}   # set to http://vision:8000 when using the vision profile
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_started}
+    ports: ["8000:8000"]
+  simulator:
+    build: {context: .., dockerfile: backend/Dockerfile}
+    command: python -m backend.simulator.cli live --api http://api:8000
+    depends_on: [api]
+    profiles: [sim]
+  vision:
+    build: {context: .., dockerfile: backend/Dockerfile.vision}
+    volumes: ["../vision/outputs:/srv/vision/outputs:ro"]  # put mobilenetv3_final.pth in vision/outputs/
+    ports: ["8001:8000"]
+    profiles: [vision]
+volumes:
+  pgdata:
