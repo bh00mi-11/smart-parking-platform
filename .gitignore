@@ -54,3 +54,5 @@ outputs/*.pt
 # Temporary / IDE
 .vscode/
 .idea/
+
+parking_dev.db
