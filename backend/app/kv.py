@@ -23,6 +23,10 @@ class MemoryKV:
     def delete(self, k: str):
         self.d.pop(k, None)
 
+    def ttl(self, k: str):
+        x = self.d.get(k)
+        return max(0, int(x[1] - time.time())) if x else None
+
 
 class RedisKV:
     def __init__(self, url: str):
@@ -37,6 +41,10 @@ class RedisKV:
 
     def delete(self, k):
         self.r.delete(k)
+
+    def ttl(self, k):
+        t = self.r.ttl(k)
+        return t if t >= 0 else None
 
 
 kv = RedisKV(config.REDIS_URL) if config.REDIS_URL else MemoryKV()

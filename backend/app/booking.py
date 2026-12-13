@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from . import config
 from .db import get_db
 from .kv import kv
-from .models import ArrivalToken, Booking, CheckinRow, OccupancyRow, Zone
+from .models import ArrivalToken, Booking, CheckinRow, Facility, OccupancyRow, Zone
 
 router = APIRouter(tags=["booking"])
 ACTIVE = ("HELD", "CONFIRMED", "CHECKED_IN")
@@ -32,7 +32,19 @@ def _view(b: Booking) -> dict:
             "start": b.start_ts.isoformat() + "Z", "end": b.end_ts.isoformat() + "Z", "amount": b.amount,
             "order_id": b.order_id, "payment_id": b.payment_id,
             "qr_payload": f"PARK:{b.id}" if b.state in ("CONFIRMED", "CHECKED_IN", "COMPLETED") else None,
-            "hold_seconds_left": None}
+            "hold_seconds_left": kv.ttl(_hold_key(b.id)) if b.state == "HELD" else None}
+
+
+def _approved_zone(db: Session, zone_id: str, lock: bool = False) -> Zone:
+    """Zone of an APPROVED facility. lock=True takes a row lock (Postgres) so two requests cannot take the last slot."""
+    q = select(Zone).where(Zone.zone_id == zone_id)
+    z = db.scalars(q.with_for_update() if lock else q).first()
+    if z is None:
+        raise HTTPException(404, "Unknown zone")
+    f = db.get(Facility, z.facility_id)
+    if f is None or f.status != "approved":
+        raise HTTPException(409, "Facility is not approved")
+    return z
 
 
 def get_booking(db: Session, bid: str) -> Booking:
@@ -64,14 +76,12 @@ class BookReq(BaseModel):
     zone_id: str
     user_id: str
     duration_min: int = Field(60, ge=15, le=24 * 60)
-    eta_min: int = Field(0, ge=0, le=24 * 60)  # minutes from now until arrival
+    eta_min: int = Field(0, ge=0, le=120)  # minutes until arrival (the free-slot estimate is only valid for the next hours)
 
 
 @router.post("/bookings", status_code=201)
 def create_booking(req: BookReq, db: Session = Depends(get_db)):
-    z = db.get(Zone, req.zone_id)
-    if z is None:
-        raise HTTPException(404, "Unknown zone")
+    z = _approved_zone(db, req.zone_id, lock=True)
     if z.zone_type != "managed":
         raise HTTPException(400, "Open zones cannot be booked; use POST /arrival-tokens")
     start = now() + timedelta(minutes=req.eta_min)
@@ -101,6 +111,21 @@ def mark_paid(db: Session, b: Booking, payment_id: str | None):
         raise HTTPException(409, f"Cannot confirm a {b.state} booking")
     b.state, b.payment_id = "CONFIRMED", payment_id
     kv.delete(_hold_key(b.id))
+    db.commit()
+    return b
+
+
+def settle_paid(db: Session, b: Booking, payment_id: str | None) -> Booking:
+    """Money was captured (client verify or webhook). HELD -> CONFIRMED. If the hold lapsed first, confirm only
+    when a slot is still free, else REFUND_DUE (this code does not issue refunds: use the Razorpay dashboard)."""
+    if b.state in ("CONFIRMED", "CHECKED_IN", "COMPLETED", "REFUND_DUE"):
+        return b  # idempotent: webhook retries, verify + webhook both arriving
+    if b.state == "HELD":
+        return mark_paid(db, b, payment_id)
+    if b.state == "EXPIRED" and free_slots(db, db.get(Zone, b.zone_id), b.start_ts, b.end_ts) >= 1:
+        b.state, b.payment_id = "CONFIRMED", payment_id
+    else:  # slot taken meanwhile, or the booking was cancelled before the payment landed
+        b.state, b.payment_id = "REFUND_DUE", payment_id
     db.commit()
     return b
 
@@ -162,20 +187,32 @@ class TokenReq(BaseModel):
     eta_min: int = Field(0, ge=0, le=24 * 60)
 
 
+TOKEN_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"  # no 0/O/1/I
+
+
+def _token_view(t: ArrivalToken) -> dict:
+    return {"code": t.code, "zone_id": t.zone_id, "state": "ACTIVE", "expires": t.expires.isoformat() + "Z",
+            "guaranteed": False, "note": "Not a guaranteed spot: open zones have no marked slots."}
+
+
 @router.post("/arrival-tokens", status_code=201)
 def create_token(req: TokenReq, db: Session = Depends(get_db)):
-    z = db.get(Zone, req.zone_id)
-    if z is None:
-        raise HTTPException(404, "Unknown zone")
+    z = _approved_zone(db, req.zone_id)
     if z.zone_type != "open":
         raise HTTPException(400, "Managed zones use POST /bookings")
-    t = ArrivalToken(code="TK-" + secrets.token_hex(3).upper()[:5], zone_id=z.zone_id, user_id=req.user_id,
+    for t in db.scalars(select(ArrivalToken).where(ArrivalToken.zone_id == z.zone_id,
+                                                   ArrivalToken.user_id == req.user_id,
+                                                   ArrivalToken.state == "ACTIVE")):
+        if kv.get(f"token:{t.code}") is not None:
+            return _token_view(t)  # one live token per user and zone: return the same one
+    code = next(c for c in ("TK-" + "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(5)) for _ in range(20))
+                if db.get(ArrivalToken, c) is None)
+    t = ArrivalToken(code=code, zone_id=z.zone_id, user_id=req.user_id,
                      eta_ts=now() + timedelta(minutes=req.eta_min), expires=now() + timedelta(seconds=config.TOKEN_SECONDS))
     db.add(t)
     db.commit()
     kv.set(f"token:{t.code}", "1", config.TOKEN_SECONDS)
-    return {"code": t.code, "zone_id": t.zone_id, "state": "ACTIVE", "expires": t.expires.isoformat() + "Z",
-            "guaranteed": False, "note": "Not a guaranteed spot: open zones have no marked slots."}
+    return _token_view(t)
 
 
 @router.get("/arrival-tokens/{code}")

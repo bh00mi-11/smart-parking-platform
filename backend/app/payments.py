@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import config
-from .booking import get_booking, mark_paid
+from .booking import get_booking, settle_paid
 from .db import get_db
 from .models import Booking
 
@@ -31,6 +31,8 @@ async def create_order(bid: str, db: Session = Depends(get_db)):
         db.commit()
         return {"mode": "mock", "order_id": b.order_id, "amount": b.amount, "currency": "INR",
                 "hint": f"POST /bookings/{b.id}/confirm to simulate payment"}
+    if b.order_id and not b.order_id.startswith("order_mock_"):  # reuse the open order: a second one would orphan payments on the first
+        return {"mode": "razorpay_test", "order_id": b.order_id, "amount": b.amount, "currency": "INR", "key_id": config.RAZORPAY_KEY_ID}
     try:
         async with httpx.AsyncClient(timeout=20) as c:
             r = await c.post("https://api.razorpay.com/v1/orders", auth=(config.RAZORPAY_KEY_ID, config.RAZORPAY_KEY_SECRET),
@@ -61,8 +63,9 @@ def verify(req: VerifyReq, db: Session = Depends(get_db)):
     b = db.scalars(select(Booking).where(Booking.order_id == req.razorpay_order_id)).first()
     if b is None:
         raise HTTPException(404, "No booking for that order")
-    mark_paid(db, get_booking(db, b.id), req.razorpay_payment_id)
-    return {"booking_id": b.id, "state": "CONFIRMED"}
+    b = settle_paid(db, get_booking(db, b.id), req.razorpay_payment_id)
+    return {"booking_id": b.id, "state": b.state,
+            **({"message": "Hold expired and the slot was taken: your payment will be refunded"} if b.state == "REFUND_DUE" else {})}
 
 
 @router.post("/payments/razorpay/webhook")
@@ -77,8 +80,6 @@ async def webhook(request: Request, db: Session = Depends(get_db)):
     if ev.get("event") in ("payment.captured", "order.paid"):
         pay = ev.get("payload", {}).get("payment", {}).get("entity", {})
         b = db.scalars(select(Booking).where(Booking.order_id == pay.get("order_id"))).first()
-        if b is not None and b.state in ("HELD", "EXPIRED"):
-            # money was captured: confirm even if the hold lapsed meanwhile (slot permitting is a later refinement)
-            b.state = "HELD"
-            mark_paid(db, b, pay.get("id"))
+        if b is not None:
+            settle_paid(db, get_booking(db, b.id), pay.get("id"))
     return {"ok": True}
