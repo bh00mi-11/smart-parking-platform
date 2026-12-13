@@ -20,6 +20,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://parking:parking@db:5432/parking
       REDIS_URL: redis://redis:6379/0
+      ADMIN_KEY: ${ADMIN_KEY:-admin}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
       VISION_URL: ${VISION_URL:-}   # set to http://vision:8000 when using the vision profile
     depends_on:
       db: {condition: service_healthy}

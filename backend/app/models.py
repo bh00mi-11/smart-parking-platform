@@ -50,3 +50,29 @@ class CheckinRow(Base):
     ts: Mapped[datetime] = mapped_column(DateTime)
     type: Mapped[str] = mapped_column(String(4))
     user_id: Mapped[str] = mapped_column(String(64))
+
+
+class Booking(Base):
+    """HELD -> CONFIRMED -> CHECKED_IN -> COMPLETED ; or CANCELLED / EXPIRED."""
+    __tablename__ = "booking"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    zone_id: Mapped[str] = mapped_column(ForeignKey("zone.zone_id"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64), index=True)
+    state: Mapped[str] = mapped_column(String(16), default="HELD")
+    start_ts: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    end_ts: Mapped[datetime] = mapped_column(DateTime)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    order_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    payment_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created: Mapped[datetime] = mapped_column(DateTime)
+
+
+class ArrivalToken(Base):
+    """Open zones only. NOT a guaranteed spot."""
+    __tablename__ = "arrival_token"
+    code: Mapped[str] = mapped_column(String(16), primary_key=True)
+    zone_id: Mapped[str] = mapped_column(ForeignKey("zone.zone_id"), index=True)
+    user_id: Mapped[str] = mapped_column(String(64))
+    eta_ts: Mapped[datetime] = mapped_column(DateTime)
+    expires: Mapped[datetime] = mapped_column(DateTime)
+    state: Mapped[str] = mapped_column(String(12), default="ACTIVE")  # ACTIVE | USED | EXPIRED
