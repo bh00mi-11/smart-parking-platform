@@ -11,3 +11,10 @@ export const ZONES = [
     lngLat: [77.3120, 19.1290], zone_type: 'managed', capacity: 120,
     free_low: 3, free_high: 7, source: 'simulator', confidence: 0.82, age_seconds: 120 },
 ];
+export const rangeText = (z) =>
+  z.free_low === z.free_high ? `${z.free_low}` : `${z.free_low}-${z.free_high}`;
+
+export const colorFor = (z) => {
+  const ratio = (z.free_low + z.free_high) / 2 / z.capacity;
+  return ratio > 0.25 ? '#2E9E5B' : ratio > 0.08 ? '#E0A526' : '#D64545';
+};
