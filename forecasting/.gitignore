@@ -1,0 +1,18 @@
+# Virtual environment
+.venv/
+
+# Local forecasting outputs and saved models (never commit)
+outputs/
+*.csv
+*.parquet
+*.joblib
+*.pkl
+*.model
+*.txt
+!requirements.txt
+
+# Byte-compiled Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
