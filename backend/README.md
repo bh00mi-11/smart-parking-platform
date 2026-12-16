@@ -38,3 +38,15 @@ Model weights are NOT in git: get `mobilenetv3_final.pth` from Bhoomi's Drive fo
 - `zone_id` is globally unique because `CheckInEvent` carries only `zone_id`.
 - POST /occupancy returns 404 for unknown zones and 409 if capacity/zone_type differ from the registered zone.
 - "Zones near me" uses haversine for now; PostGIS queries come later.
+
+
+## Reservations, payments, approval (step 2)
+- **Managed lot (guaranteed):** `POST /bookings {zone_id,user_id,duration_min,eta_min}` -> 10-min hold (Redis TTL, in-memory if `REDIS_URL` empty)
+  -> `POST /bookings/{id}/pay` -> pay -> `HELD -> CONFIRMED` -> `GET /bookings/{id}/qr.svg` -> `/check-in` -> `/check-out`. `/cancel` before check-in.
+  States: HELD, CONFIRMED, CHECKED_IN, COMPLETED, CANCELLED, EXPIRED. Check-in/out also write a CheckIn event for fusion.
+  Free slots = latest estimate's `free_low` (capacity if older than 30 min) minus overlapping bookings.
+- **Open zone (NOT guaranteed):** `POST /arrival-tokens {zone_id,user_id,eta_min}` (30 min) -> `/arrival-tokens/{code}/use`.
+- **Payments:** no Razorpay keys = mock mode (`POST /bookings/{id}/confirm`). With `RAZORPAY_KEY_ID/_SECRET` (test keys) `/pay` creates a real test order;
+  confirm via `POST /payments/verify` (app checkout callback) and/or `POST /payments/razorpay/webhook` (set `RAZORPAY_WEBHOOK_SECRET`; point the Razorpay dashboard webhook at a public URL, e.g. ngrok).
+- **Facilities:** `POST /facilities` (with zones) -> `pending` (hidden from `/zones`) -> admin `POST /admin/facilities/{id}/approve|reject`.
+  Admin routes need header `X-Admin-Key` (env `ADMIN_KEY`, default `admin`). `GET /admin/zones/status` = last update + online/offline (update within 10 min).

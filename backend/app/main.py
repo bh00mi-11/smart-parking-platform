@@ -6,6 +6,9 @@ from sqlalchemy import text
 
 from . import config
 from .db import Base, SessionLocal, engine
+from .admin import router as admin_router
+from .booking import router as booking_router
+from .payments import router as payments_router
 from .routes import router
 from .seed import seed_demo
 
@@ -25,3 +28,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Smart Parking Backend", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 app.include_router(router)
+app.include_router(booking_router)
+app.include_router(payments_router)
+app.include_router(admin_router)
