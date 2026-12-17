@@ -3,7 +3,9 @@
 // (80% interval -> normal approximation) and adds the same drift as vision/src/fusion.py
 // (3 slots^2 per minute) over the data age and the travel time. Swap getArrivalProbability()
 // for the forecast endpoint when it is ready; the screens do not change.
-const SPEED_KMH = 25; // straight-line fallback speed (OpenRouteService can replace this)
+// Parameters mirror forecasting/config.py (FALLBACK_URBAN_SPEED_KMH, BACKUP_PROBABILITY_THRESHOLD)
+export const SPEED_KMH = 30;
+export const BACKUP_THRESHOLD = 0.7;
 const DRIFT = 3;
 const Z80 = 1.2816;
 
@@ -43,10 +45,10 @@ const KEYS = {
 export function recommend(zones, pref = 'available') {
   const items = zones.map(enrich).filter((z) => z.p != null);
   if (!items.length) return { primary: null, backup: null, items: [] };
-  const ok = items.filter((z) => z.p >= 0.6);
+  const ok = items.filter((z) => z.p >= BACKUP_THRESHOLD);
   const pool = ok.length ? ok : [...items].sort((a, b) => b.p - a.p).slice(0, 1);
   const primary = [...pool].sort((a, b) => KEYS[pref](a) - KEYS[pref](b))[0];
-  return { primary, backup: backupFor(items, primary), items };
+  return { primary, backup: backupFor(items, primary), items, backupTriggered: primary.p < BACKUP_THRESHOLD };
 }
 
 // Backup = the most likely-to-have-space zone other than `primary` (prefer another facility).

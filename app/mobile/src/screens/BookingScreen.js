@@ -52,6 +52,7 @@ export default function BookingScreen({ app, nav, zoneId, bookingId }) {
   const reserve = () => run(async () => {
     const v = await api.createBooking({ zone_id: zoneId, user_id: app.userId, duration_min: dur, eta_min: eta });
     apply(v);
+    app.addTrip({ type: 'booking', id: v.id, zoneId });
   });
   const pay = () => run(async () => {
     const o = await api.payOrder(b.id);

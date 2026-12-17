@@ -3,7 +3,8 @@ import { ScrollView, View, Text } from 'react-native';
 import { Badge, Banner, Btn, Card, Header, Row } from '../ui';
 import { COLORS as C, colorFor, fmtAgo, isStale, money, pct, rangeText } from '../utils';
 import { backupFor, enrich } from '../recommend';
-import { createToken, zoneHistory } from '../api';
+import { zoneHistory } from '../api';
+import { startToken } from '../flows';
 
 function History({ zone }) {
   const [rows, setRows] = useState(null);
@@ -36,9 +37,7 @@ export default function ZoneScreen({ app, nav, zoneId }) {
   const getToken = async () => {
     setBusy(true); setErr(null);
     try {
-      const t = await createToken({ zone_id: z.zone_id, user_id: app.userId, eta_min: z.eta });
-      app.setActive({ type: 'token', id: t.code, zoneId: z.zone_id });
-      nav.push({ name: 'token', code: t.code, zoneId: z.zone_id });
+      await startToken(app, nav, z);
     } catch (e) { setErr(e.message); } finally { setBusy(false); }
   };
 
