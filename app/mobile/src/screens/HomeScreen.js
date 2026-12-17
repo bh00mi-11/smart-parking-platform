@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, TextInput, FlatList, RefreshControl, Pressable, StyleSheet } from 'react-native';
 import ParkMap from '../ParkMap';
-import { Badge, Banner, Card, Chip, Loading } from '../ui';
+import { Badge, Banner, Btn, Card, Chip, Loading } from '../ui';
 import { COLORS as C, colorFor, fmtAgo, isStale, money, pct, rangeText } from '../utils';
 import { recommend, sortZones } from '../recommend';
 
@@ -49,6 +49,9 @@ export default function HomeScreen({ app, nav }) {
           {pct(rec.primary.p)} chance of space on arrival · ~{rec.primary.eta} min away · {money(rec.primary.price_per_hour)}/h
         </Text>
       </Pressable>
+      {rec.backupTriggered ? (
+        <Text style={{ color: C.amber, fontSize: 12, marginTop: 6 }}>Chance is below 70%: consider the backup.</Text>
+      ) : null}
       {rec.backup ? (
         <Pressable onPress={() => open(rec.backup)} style={{ marginTop: 8 }}>
           <Text style={s.meta}>Backup: {rec.backup.facility_name} ({rec.backup.zone_id}) · {pct(rec.backup.p)}</Text>
@@ -60,11 +63,20 @@ export default function HomeScreen({ app, nav }) {
   return (
     <View style={{ flex: 1 }}>
       <View style={s.top}>
-        <Text style={s.logo}>ParkSmart</Text>
+        <View>
+          <Text style={s.logo}>ParkSmart</Text>
+          <Text style={{ color: C.sub, fontSize: 12 }}>Hi, {app.profile || 'guest'}</Text>
+        </View>
         <Pressable onPress={app.openServer} hitSlop={10} style={{ alignItems: 'flex-end' }}>
           <Text style={{ color: live ? C.green : C.grey, fontWeight: '700' }}>{live ? 'LIVE' : 'OFFLINE'}</Text>
           <Text style={{ color: C.sub, fontSize: 12 }}>server settings</Text>
         </Pressable>
+      </View>
+
+      <View style={{ flexDirection: 'row', paddingHorizontal: 12, gap: 8 }}>
+        <Btn title="Find me parking" onPress={() => nav.push({ name: 'recommend' })} style={{ flex: 1, marginTop: 0 }} />
+        <Btn kind="ghost" title={`My trips${app.trips.length ? ` (${app.trips.length})` : ''}`}
+          onPress={() => nav.push({ name: 'trips' })} style={{ flex: 1, marginTop: 0 }} />
       </View>
 
       {app.active ? (
@@ -85,7 +97,7 @@ export default function HomeScreen({ app, nav }) {
       </View>
 
       {zones.length ? (
-        <View style={{ height: 210 }}>
+        <View style={{ height: 190 }}>
           <ParkMap zones={shown} origin={origin} onSelect={open} />
         </View>
       ) : null}
